@@ -1,0 +1,373 @@
+import React, { useState, useRef, useEffect } from "react";
+import {
+View,
+Text,
+TouchableOpacity,
+StyleSheet,
+ScrollView,
+Animated,
+Alert,
+} from "react-native";
+import * as Clipboard from "expo-clipboard";
+
+/* ===== BARALHO CIGANO ===== */
+const CIGANO = [
+"O Cavaleiro","O Trevo","O Navio","A Casa","A Árvore","As Nuvens",
+"A Cobra","O Caixão","A Buquê","A Foice","O Chicote","Os Pássaros",
+"A Criança","A Raposa","O Urso","As Estrelas","A Cegonha","O Cão",
+"A Torre","O Jardim","A Montanha","Os Caminhos","Os Ratos","O Coração",
+"O Anel","O Livro","A Carta","O Homem","A Mulher","Os Lírios",
+"O Sol","A Lua","A Chave","Os Peixes","A Âncora","A Cruz",
+];
+
+/* ===== TARÔ COMPLETO ===== */
+const TARO_MAIORES = [
+"O Louco","O Mago","A Sacerdotisa","A Imperatriz","O Imperador",
+"O Hierofante","Os Enamorados","O Carro","A Justiça","O Eremita",
+"A Roda da Fortuna","A Força","O Enforcado","A Morte","A Temperança",
+"O Diabo","A Torre","A Estrela","A Lua","O Sol","O Julgamento","O Mundo"
+];
+
+const NAIPES = ["Paus", "Copas", "Espadas", "Ouros"];
+const VALORES = [
+"Ás","Dois","Três","Quatro","Cinco","Seis","Sete",
+"Oito","Nove","Dez","Valete","Cavaleiro","Rainha","Rei"
+];
+
+const TARO_MENORES = NAIPES.flatMap((naipe) =>
+VALORES.map((v) => ${v} de ${naipe})
+);
+
+const TARO = [...TARO_MAIORES, ...TARO_MENORES];
+
+/* ===== EMBARALHAR ===== */
+function embaralhar(array) {
+const a = [...array];
+for (let i = a.length - 1; i > 0; i--) {
+const j = Math.floor(Math.random() * (i + 1));
+[a[i], a[j]] = [a[j], a[i]];
+}
+return a;
+}
+
+/* ===== CARTA ===== */
+function Carta({ carta, onVirar }) {
+const anim = useRef(new Animated.Value(carta.revelada ? 180 : 0)).current;
+
+useEffect(() => {
+Animated.timing(anim, {
+toValue: carta.revelada ? 180 : 0,
+duration: 400,
+useNativeDriver: true,
+}).start();
+}, [carta.revelada]);
+
+const versoRot = anim.interpolate({
+inputRange: [0, 180],
+outputRange: ["0deg", "180deg"],
+});
+
+const frenteRot = anim.interpolate({
+inputRange: [0, 180],
+outputRange: ["180deg", "360deg"],
+});
+
+const estilo = carta.tipo === "taro" ? stylesTaro : stylesCigano;
+
+return (
+<TouchableOpacity onPress={onVirar} activeOpacity={0.9}>
+<View style={styles.cartaContainer}>
+<Animated.View
+style={[
+styles.carta,
+estilo.verso,
+{ transform: [{ perspective: 800 }, { rotateY: versoRot }] },
+]}
+>
+<Text style={styles.nome}>🂠</Text>
+</Animated.View>
+
+<Animated.View  
+      style={[  
+        styles.carta,  
+        estilo.frente,  
+        styles.cartaFrente,  
+        { transform: [{ perspective: 800 }, { rotateY: frenteRot }] },  
+      ]}  
+    >  
+      <Text style={styles.numero}>{carta.numero}</Text>  
+      <Text style={styles.nome}>{carta.nome}</Text>  
+    </Animated.View>  
+  </View>  
+</TouchableOpacity>
+
+);
+}
+
+/* ===== APP ===== */
+export default function App() {
+const [modo, setModo] = useState(null);
+const [mesa, setMesa] = useState([]);
+const [deckCigano, setDeckCigano] = useState([]);
+const [deckTaro, setDeckTaro] = useState([]);
+
+const [repetir, setRepetir] = useState(false);
+
+const [menuOpen, setMenuOpen] = useState(false);
+const [shuffleMode, setShuffleMode] = useState("none"); // none | each | full
+
+const [auto, setAuto] = useState(false);
+const [autoCount, setAutoCount] = useState(10);
+const autoRef = useRef(null);
+
+function iniciar(tipo) {
+setModo(tipo);
+setMesa([]);
+setDeckCigano(embaralhar(CIGANO.map((n, i) => ({ nome: n, numero: i + 1, tipo: "cigano" }))));
+setDeckTaro(embaralhar(TARO.map((n, i) => ({ nome: n, numero: i + 1, tipo: "taro" }))));
+}
+
+function resetar() {
+iniciar(modo);
+}
+
+function puxar(deck, setDeck, tipo) {
+if (modo === "3x3" && mesa.length >= 9) return;
+
+if (!repetir && deck.length === 0) return;  
+
+let carta;  
+let novoDeck = [...deck];  
+
+if (repetir) {  
+  const base = tipo === "taro" ? TARO : CIGANO;  
+  const i = Math.floor(Math.random() * base.length);  
+  carta = { nome: base[i], numero: i + 1, tipo };  
+} else {  
+  carta = novoDeck[0];  
+  novoDeck = novoDeck.slice(1);  
+}  
+
+setMesa((m) => [  
+  ...m,  
+  { ...carta, id: Date.now() + Math.random(), revelada: false },  
+]);  
+
+if (shuffleMode === "each") {  
+  novoDeck = embaralhar(novoDeck);  
+}  
+
+if (shuffleMode === "full") {  
+  novoDeck = embaralhar([...deckCigano, ...deckTaro].filter(d => d.tipo === tipo));  
+}  
+
+setDeck(novoDeck);
+
+}
+
+function virarCarta(id) {
+setMesa((m) =>
+m.map((c) => (c.id === id ? { ...c, revelada: !c.revelada } : c))
+);
+}
+
+async function copiarCartas(tipo) {
+const texto = mesa
+.filter((c) => c.tipo === tipo)
+.map((c) => ${c.numero} - ${c.nome})
+.join("\n");
+
+if (!texto) {  
+  Alert.alert("Nada para copiar");  
+  return;  
+}  
+
+await Clipboard.setStringAsync(texto);  
+Alert.alert("Cartas copiadas!");
+
+}
+
+function iniciarAuto() {
+if (auto) {
+clearInterval(autoRef.current);
+setAuto(false);
+return;
+}
+
+setAuto(true);  
+
+let count = 0;  
+
+autoRef.current = setInterval(() => {  
+  if (count >= autoCount) {  
+    clearInterval(autoRef.current);  
+    setAuto(false);  
+    return;  
+  }  
+
+  if (deckCigano.length > 0) {  
+    puxar(deckCigano, setDeckCigano, "cigano");  
+  }  
+
+  count++;  
+}, 166); // ~6 cartas por segundo
+
+}
+
+if (!modo) {
+return (
+<View style={styles.inicio}>
+<Text style={styles.titulo}>Jogo de Cartas</Text>
+
+<TouchableOpacity style={styles.botao} onPress={() => iniciar("3x3")}>  
+      <Text style={styles.botaoTexto}>3x3 Tradicional</Text>  
+    </TouchableOpacity>  
+
+    <TouchableOpacity style={styles.botao} onPress={() => iniciar("Livre")}>  
+      <Text style={styles.botaoTexto}>Jogo Livre</Text>  
+    </TouchableOpacity>  
+  </View>  
+);
+
+}
+
+return (
+<View style={{ flex: 1, backgroundColor: "#dcfce7" }}>
+<ScrollView contentContainerStyle={styles.container}>
+<Text style={styles.titulo}>{modo}</Text>
+
+<View style={styles.mesa}>  
+      {mesa.map((c) => (  
+        <Carta key={c.id} carta={c} onVirar={() => virarCarta(c.id)} />  
+      ))}  
+    </View>  
+
+    <View style={{ height: 120 }} />  
+  </ScrollView>  
+
+  {/* ===== BARRA INFERIOR ===== */}  
+  <View style={styles.barraInferior}>  
+    <Text style={styles.contador}>Cartas: {mesa.length}</Text>  
+
+    <TouchableOpacity style={styles.reset} onPress={resetar}>  
+      <Text style={styles.botaoTexto}>Reset</Text>  
+    </TouchableOpacity>  
+
+    <TouchableOpacity style={styles.deckCigano} onPress={() => puxar(deckCigano, setDeckCigano, "cigano")}>  
+      <Text style={styles.botaoTexto}>Cigano</Text>  
+    </TouchableOpacity>  
+
+    <TouchableOpacity style={styles.copy} onPress={() => copiarCartas("cigano")}>  
+      <Text>📋</Text>  
+    </TouchableOpacity>  
+
+    <TouchableOpacity style={styles.deckTaro} onPress={() => puxar(deckTaro, setDeckTaro, "taro")}>  
+      <Text style={styles.botaoTexto}>Tarô</Text>  
+    </TouchableOpacity>  
+
+    <TouchableOpacity style={styles.copy} onPress={() => copiarCartas("taro")}>  
+      <Text>📋</Text>  
+    </TouchableOpacity>  
+
+    {/* MENU */}  
+    <TouchableOpacity style={styles.menuBtn} onPress={() => setMenuOpen(!menuOpen)}>  
+      <Text>☰</Text>  
+    </TouchableOpacity>  
+
+    {menuOpen && (  
+      <View style={styles.menu}>  
+        <TouchableOpacity onPress={() => setRepetir(!repetir)}>  
+          <Text>{repetir ? "☑" : "☐"} Repetição</Text>  
+        </TouchableOpacity>  
+
+        <TouchableOpacity onPress={() =>  
+          setShuffleMode(shuffleMode === "none" ? "each" : shuffleMode === "each" ? "full" : "none")  
+        }>  
+          <Text>Shuffle: {shuffleMode}</Text>  
+        </TouchableOpacity>  
+
+        <TouchableOpacity onPress={iniciarAuto}>  
+          <Text>{auto ? "⏹ Parar Auto" : "▶ Auto 6/s"}</Text>  
+        </TouchableOpacity>  
+
+        <TouchableOpacity onPress={() => setAutoCount(autoCount + 5)}>  
+          <Text>Qtd Auto: {autoCount}</Text>  
+        </TouchableOpacity>  
+      </View>  
+    )}  
+  </View>  
+</View>
+
+);
+}
+
+/* ===== ESTILOS ===== */
+const styles = StyleSheet.create({
+inicio: { flex: 1, justifyContent: "center", alignItems: "center", gap: 16 },
+container: { alignItems: "center", padding: 20 },
+titulo: { fontSize: 22, fontWeight: "bold", marginBottom: 12 },
+
+botao: { backgroundColor: "#3b82f6", padding: 12, borderRadius: 8, width: 220 },
+botaoTexto: { color: "#fff", fontWeight: "bold", textAlign: "center" },
+
+mesa: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12 },
+
+cartaContainer: { width: 90, height: 140 },
+carta: {
+width: 90,
+height: 140,
+borderRadius: 16,
+borderWidth: 6,
+justifyContent: "center",
+alignItems: "center",
+backfaceVisibility: "hidden",
+},
+cartaFrente: { position: "absolute" },
+
+nome: { fontWeight: "bold", textAlign: "center" },
+numero: { position: "absolute", top: 6, right: 8, fontSize: 12 },
+
+barraInferior: {
+position: "absolute",
+bottom: 0,
+flexDirection: "row",
+alignItems: "center",
+justifyContent: "space-around",
+width: "100%",
+backgroundColor: "#e5e7eb",
+paddingVertical: 10,
+},
+
+contador: { fontWeight: "bold" },
+
+reset: { backgroundColor: "#4b5563", padding: 10, borderRadius: 8 },
+
+deckCigano: { backgroundColor: "#b91c1c", padding: 10, borderRadius: 8 },
+deckTaro: { backgroundColor: "#1e3a8a", padding: 10, borderRadius: 8 },
+
+copy: { backgroundColor: "#e5e7eb", padding: 8, borderRadius: 8 },
+
+menuBtn: { backgroundColor: "#111827", padding: 8, borderRadius: 8 },
+
+menu: {
+position: "absolute",
+bottom: 70,
+right: 10,
+backgroundColor: "#fff",
+padding: 10,
+borderRadius: 10,
+gap: 6,
+elevation: 5,
+},
+});
+
+/* ===== ESTILOS BARALHOS ===== */
+const stylesCigano = StyleSheet.create({
+verso: { backgroundColor: "#111827", borderColor: "#fff" },
+frente: { backgroundColor: "#f9fafb", borderColor: "#000" },
+});
+
+const stylesTaro = StyleSheet.create({
+verso: { backgroundColor: "#1e3a8a", borderColor: "#fff" },
+frente: { backgroundColor: "#f9fafb", borderColor: "#1e3a8a" },
+});

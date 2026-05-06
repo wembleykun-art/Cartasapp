@@ -1,0 +1,256 @@
+,
+  StyleSheet,
+  ScrollView,
+  Animated,
+  Alert,
+  Modal,
+  TextInput,
+} from "react-native";
+import * as Clipboard from "expo-clipboard";
+
+/* ================= BARALHOS ================= */
+const CIGANO = [
+  "O Cavaleiro","O Trevo","O Navio","A Casa","A Árvore","As Nuvens",
+  "A Cobra","O Caixão","A Buquê","A Foice","O Chicote","Os Pássaros",
+  "A Criança","A Raposa","O Urso","As Estrelas","A Cegonha","O Cão",
+  "A Torre","O Jardim","A Montanha","Os Caminhos","Os Ratos","O Coração",
+  "O Anel","O Livro","A Carta","O Homem","A Mulher","Os Lírios",
+  "O Sol","A Lua","A Chave","Os Peixes","A Âncora","A Cruz",
+];
+
+const TARO_MAIORES = [
+  "O Louco","O Mago","A Sacerdotisa","A Imperatriz","O Imperador",
+  "O Hierofante","Os Enamorados","O Carro","A Justiça","O Eremita",
+  "A Roda da Fortuna","A Força","O Enforcado","A Morte","A Temperança",
+  "O Diabo","A Torre","A Estrela","A Lua","O Sol","O Julgamento","O Mundo"
+];
+
+const NAIPES = ["Paus", "Copas", "Espadas", "Ouros"];
+const VALORES = ["Ás","Dois","Três","Quatro","Cinco","Seis","Sete","Oito","Nove","Dez","Valete","Cavaleiro","Rainha","Rei"];
+
+const TARO_MENORES = NAIPES.flatMap((n) =>
+  VALORES.map((v) => `${v} de ${n}`)
+);
+
+const TARO = [...TARO_MAIORES, ...TARO_MENORES];
+
+/* ================= UTIL ================= */
+function embaralhar(array) {
+  const a = [...array];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/* ================= CARTA ================= */
+function Carta({ carta, onVirar }) {
+  const anim = useRef(new Animated.Value(carta.revelada ? 180 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: carta.revelada ? 180 : 0,
+      duration: 400,
+      useNativeDriver: true,
+    }).start();
+  }, [carta.revelada]);
+
+  const verso = anim.interpolate({ inputRange: [0, 180], outputRange: ["0deg","180deg"] });
+  const frente = anim.interpolate({ inputRange: [0, 180], outputRange: ["180deg","360deg"] });
+
+  const estilo = carta.tipo === "taro" ? stylesTaro : stylesCigano;
+
+  return (
+    <TouchableOpacity onPress={onVirar}>
+      <View style={styles.cartaContainer}>
+        <Animated.View style={[styles.carta, estilo.verso, { transform: [{ rotateY: verso }] }]}>
+          <Text>🂠</Text>
+        </Animated.View>
+
+        <Animated.View style={[styles.carta, estilo.frente, styles.cartaFrente, { transform: [{ rotateY: frente }] }]}>
+          <Text style={styles.nome}>{carta.nome}</Text>
+        </Animated.View>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+/* ================= APP ================= */
+export default function App() {
+  const [modo, setModo] = useState(null);
+  const [mesa, setMesa] = useState([]);
+  const [deckCigano, setDeckCigano] = useState([]);
+  const [deckTaro, setDeckTaro] = useState([]);
+
+  const [repetir, setRepetir] = useState(false);
+  const [sorteioMode, setSorteioMode] = useState("deck"); // deck | random
+
+  const [menu, setMenu] = useState(false);
+
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoQtd, setAutoQtd] = useState("10");
+  const autoRef = useRef(null);
+
+  function iniciar(tipo) {
+    setModo(tipo);
+    setMesa([]);
+
+    setDeckCigano(embaralhar(CIGANO.map((n,i)=>({nome:n,numero:i+1,tipo:"cigano"}))));
+    setDeckTaro(embaralhar(TARO.map((n,i)=>({nome:n,numero:i+1,tipo:"taro"}))));
+  }
+
+  function puxar(deck, setDeck, tipo) {
+    let carta;
+
+    // SEM repetição → acaba o deck
+    if (!repetir) {
+      if (deck.length === 0) return;
+
+      if (sorteioMode === "random") {
+        const base = tipo === "taro" ? TARO : CIGANO;
+        const i = Math.floor(Math.random() * base.length);
+        carta = { nome: base[i], numero: i + 1, tipo };
+      } else {
+        carta = deck[0];
+        setDeck(deck.slice(1));
+      }
+    } else {
+      // COM repetição
+      const base = tipo === "taro" ? TARO : CIGANO;
+      const i = Math.floor(Math.random() * base.length);
+      carta = { nome: base[i], numero: i + 1, tipo };
+    }
+
+    setMesa((m)=>[
+      ...m,
+      { ...carta, id: Date.now()+Math.random(), revelada:false }
+    ]);
+  }
+
+  function iniciarAuto() {
+    if (autoRef.current) clearInterval(autoRef.current);
+
+    const qtd = parseInt(autoQtd);
+    if (!qtd) return;
+
+    let count = 0;
+
+    autoRef.current = setInterval(() => {
+      if (count >= qtd) {
+        clearInterval(autoRef.current);
+        autoRef.current = null;
+        return;
+      }
+
+      puxar(deckCigano, setDeckCigano, "cigano");
+      count++;
+    }, 160); // ~6/s
+  }
+
+  if (!modo) {
+    return (
+      <View style={styles.inicio}>
+        <TouchableOpacity style={styles.botao} onPress={()=>iniciar("Livre")}>
+          <Text style={styles.botaoTexto}>Iniciar</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{flex:1}}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.mesa}>
+          {mesa.map(c=>(
+            <Carta key={c.id} carta={c} onVirar={()=>{}} />
+          ))}
+        </View>
+      </ScrollView>
+
+      {/* ================= MENU INFERIOR ================= */}
+      <View style={styles.barra}>
+
+        <TouchableOpacity onPress={()=>setMenu(!menu)}>
+          <Text>☰ Menu</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={()=>puxar(deckCigano,setDeckCigano,"cigano")}>
+          <Text>Cigano</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={()=>puxar(deckTaro,setDeckTaro,"taro")}>
+          <Text>Tarô</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={()=>setMesa([])}>
+          <Text>Reset</Text>
+        </TouchableOpacity>
+
+      </View>
+
+      {/* ================= MENU MODAL ================= */}
+      <Modal visible={menu} transparent>
+        <View style={styles.modal}>
+          <View style={styles.box}>
+
+            <TouchableOpacity onPress={()=>setRepetir(!repetir)}>
+              <Text>Repetição: {repetir ? "ON" : "OFF"}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={()=>setSorteioMode(sorteioMode==="deck"?"random":"deck")}>
+              <Text>Sorteio: {sorteioMode}</Text>
+            </TouchableOpacity>
+
+            <TextInput
+              value={autoQtd}
+              onChangeText={setAutoQtd}
+              keyboardType="numeric"
+              style={styles.input}
+            />
+
+            <TouchableOpacity onPress={iniciarAuto}>
+              <Text>Auto Iniciar</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={()=>setMenu(false)}>
+              <Text>Fechar</Text>
+            </TouchableOpacity>
+
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+/* ================= ESTILO ================= */
+const styles = StyleSheet.create({
+inicio:{flex:1,justifyContent:"center",alignItems:"center"},
+botao:{backgroundColor:"#3b82f6",padding:14},
+botaoTexto:{color:"#fff"},
+
+container:{padding:20},
+mesa:{flexDirection:"row",flexWrap:"wrap"},
+
+cartaContainer:{width:80,height:120},
+carta:{width:80,height:120,justifyContent:"center",alignItems:"center",position:"absolute"},
+cartaFrente:{},
+
+nome:{textAlign:"center"},
+
+barra:{
+position:"absolute",
+bottom:0,
+width:"100%",
+flexDirection:"row",
+justifyContent:"space-around",
+padding:10,
+backgroundColor:"#ddd"
+},
+
+modal:{flex:1,justifyContent:"center",alignItems:"center",backgroundColor:"#000000aa"},
+box:{backgroundColor:"#fff",padding:20,borderRadius:10,gap:10},
+input:{borderWidth:1,padding:5,width:100},
+});	
+
